@@ -183,12 +183,24 @@ tbody tr:hover td{background:rgba(0,122,255,.04)}
 
 /* ===== PILLS (status badges) ===== */
 .badge,.pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:650;padding:3px 10px;border-radius:20px;white-space:nowrap}
-.badge-draft,.pill.none{background:rgba(142,142,147,.16);color:var(--muted)}
-.badge-sent,.pill.partial{background:rgba(255,149,0,.15);color:#c77700}
-.badge-confirmed,.pill.done{background:rgba(52,199,89,.14);color:#1f9d45}
+.pill.none{background:rgba(142,142,147,.16);color:var(--muted)}
+.pill.partial{background:rgba(255,149,0,.15);color:#c77700}
+.pill.done{background:rgba(52,199,89,.14);color:#1f9d45}
+/* tijek narudžbe: Nacrt (crveno) -> Potvrđeno / plaćeno (žuto) -> Poslano (zeleno) */
+.badge-draft{background:rgba(255,59,48,.13);color:var(--red)}
+.badge-confirmed{background:rgba(255,204,0,.26);color:#8a6a00}
+.badge-sent{background:rgba(52,199,89,.16);color:#1f9d45}
+:root[data-theme="dark"] .badge-confirmed{background:rgba(255,214,10,.2);color:#ffd60a}
+:root[data-theme="dark"] .badge-sent{color:#30d158}
+.hero.wait{background:linear-gradient(120deg,#f5b301,#ffc21a 55%,#ff9f0a);box-shadow:0 10px 28px rgba(255,190,0,.3)}
+.hero.gray{background:linear-gradient(120deg,#8e8e93,#a1a1a8 55%,#77777d);box-shadow:0 10px 28px rgba(120,120,128,.25)}
+.dash-alert.warn{background:#fff6d6;box-shadow:0 10px 26px rgba(255,190,0,.14)}
+.dash-alert.warn::before{background:#f5b301}
+:root[data-theme="dark"] .dash-alert.warn{background:rgba(255,214,10,.14)}
 .badge-partial{background:rgba(255,149,0,.15);color:#c77700}
 .badge-issued,.pill.info{background:rgba(0,122,255,.12);color:var(--blue)}
-.badge-cancelled,.pill.fail{background:rgba(255,59,48,.13);color:var(--red)}
+.pill.fail{background:rgba(255,59,48,.13);color:var(--red)}
+.badge-cancelled{background:rgba(142,142,147,.18);color:var(--muted);text-decoration:line-through}
 
 /* ===== SEGMENTED CONTROLS ===== */
 .seg{display:inline-flex;background:var(--field);border-radius:11px;padding:3px;gap:2px;flex-wrap:wrap}
@@ -956,7 +968,7 @@ body[data-page="articles"] #period-bar,body[data-page="strojevi"] #period-bar,bo
       <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
       <span>Odjava</span>
     </div>
-    <div class="sb-version">Perla Notte Narudžbenica · v1.7.0 (05.12.2026)</div>
+    <div class="sb-version">Perla Notte Narudžbenica · v1.7.1 (05.12.2026)</div>
   </div>
 </div>
 
@@ -1028,7 +1040,7 @@ function freshDB(){
 
 var DB = freshDB();
 var CURRENT_STORE = 'all';
-var APP_VERSION = '1.7.0';
+var APP_VERSION = '1.7.1';
 var APP_VERSION_DATE = '05.12.2026';
 
 // ============================================================
@@ -1382,9 +1394,15 @@ function switchStore(val){
   showPage(CURRENT_PAGE);
 }
 
+function orderHeroClass(status){
+  // boja zaglavlja obrasca prati status: Nacrt crveno, Potvrđeno žuto, Poslano zeleno
+  return status==='confirmed' ? 'wait' : status==='sent' ? 'green' : status==='cancelled' ? 'gray' : status==='partial' ? 'partial' : 'fail';
+}
 function updateBadges(){
   updateMobBadges();
-  document.getElementById('nb-orders').textContent = getFilteredOrders().length;
+  var _pendOrd = DB.orders.filter(function(o){ return o.status==='draft' || o.status==='confirmed'; }).length;
+  var _nbo = document.getElementById('nb-orders');
+  _nbo.textContent = _pendOrd; _nbo.style.display = _pendOrd ? '' : 'none';
   document.getElementById('nb-izdatnice').textContent = getFilteredIzdatnice().length;
 }
 
@@ -1501,8 +1519,9 @@ function renderDashboard(){
   try{ prevOrders = getFilteredOrders(); prevIzd = getFilteredIzdatnice(); } finally { PERIOD_YEAR = _py; }
   var prevKgOrdered = 0; prevOrders.forEach(function(o){ o.items.forEach(function(it){ prevKgOrdered+=Number(it.qty)||0; }); });
   var prevKgIssued = 0; prevIzd.forEach(function(i){ i.items.forEach(function(it){ prevKgIssued+=Number(it.qty)||0; }); });
-  var confirmedCnt = orders.filter(function(o){ return o.status==='confirmed'; }).length;
-  var activeKg = 0; orders.forEach(function(o){ if(o.status!=='draft' && o.status!=='cancelled') o.items.forEach(function(it){ activeKg+=Number(it.qty)||0; }); });
+  // Tijek narudžbe: Nacrt -> Potvrđeno (plaćeno) -> Poslano (otišlo u gym, gotovo)
+  var confirmedCnt = orders.filter(function(o){ return o.status==='confirmed' || o.status==='sent'; }).length;
+  var activeKg = 0; orders.forEach(function(o){ if(o.status==='sent') o.items.forEach(function(it){ activeKg+=Number(it.qty)||0; }); });
   var pY = _py - 1;
   var SV = '<svg width="26" height="26" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">';
   var ICO = {
@@ -1513,18 +1532,23 @@ function renderDashboard(){
   };
 
   var html = '<div class="stats-row">'+
-    dashCard('blue', ICO.ord, 'Narudžbe', dashNum(orders.length,0), 'kom', 'vs '+pY+': '+dashNum(prevOrders.length,0), dashDelta(orders.length, prevOrders.length), dashRing(orders.length ? confirmedCnt/orders.length*100 : 0, '#007aff'), 'potvrđeno')+
+    dashCard('blue', ICO.ord, 'Narudžbe', dashNum(orders.length,0), 'kom', 'vs '+pY+': '+dashNum(prevOrders.length,0), dashDelta(orders.length, prevOrders.length), dashRing(orders.length ? confirmedCnt/orders.length*100 : 0, '#007aff'), 'plaćeno')+
     dashCard('green', ICO.izd, 'Izdatnice', dashNum(izdatnice.length,0), 'kom', 'vs '+pY+': '+dashNum(prevIzd.length,0), dashDelta(izdatnice.length, prevIzd.length), dashRing(orders.length ? izdatnice.length/orders.length*100 : 0, '#34c759'), 'vs narudžbe')+
     dashCard('orange', ICO.kg, 'Naručeno', dashNum(totalKgOrdered,2), 'kg', 'vs '+pY+': '+dashNum(prevKgOrdered,2)+' kg', dashDelta(totalKgOrdered, prevKgOrdered), dashRing(totalKgOrdered ? activeKg/totalKgOrdered*100 : 0, '#ff9500'), 'poslano')+
     dashCard('purple', ICO.iss, 'Izdano', dashNum(totalKgIssued,2), 'kg', 'vs '+pY+': '+dashNum(prevKgIssued,2)+' kg', dashDelta(totalKgIssued, prevKgIssued), dashRing(totalKgOrdered ? totalKgIssued/totalKgOrdered*100 : 0, '#af52de'), 'realizirano')+
   '</div>';
 
-  var pend = orders.filter(function(o){ return o.status==='draft' || o.status==='sent'; });
+  var pend = orders.filter(function(o){ return o.status==='draft' || o.status==='confirmed'; });
   if(pend.length){
     var pendKg = 0; pend.forEach(function(o){ o.items.forEach(function(it){ pendKg+=Number(it.qty)||0; }); });
-    html += '<div class="dash-alert">'+
+    var pendDraft = pend.filter(function(o){ return o.status==='draft'; }).length;
+    var pendConf = pend.length - pendDraft;
+    var pendParts = [];
+    if(pendDraft) pendParts.push('<b>'+pendDraft+'</b> u nacrtu (čeka plaćanje)');
+    if(pendConf) pendParts.push('<b>'+pendConf+'</b> potvrđeno (čeka slanje)');
+    html += '<div class="dash-alert'+(pendDraft?'':' warn')+'">'+
       '<div class="da-ico"><svg width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12,7 12,12 15.5,14"/></svg></div>'+
-      '<div class="da-txt"><b class="t">Narudžbe na čekanju</b><span><b>'+pend.length+'</b> '+(pend.length===1?'narudžba čeka':'narudžbi čeka')+' potvrdu ('+dashNum(pendKg,2)+' kg).</span></div>'+
+      '<div class="da-txt"><b class="t">Narudžbe na čekanju</b><span>'+pendParts.join(' · ')+' — '+dashNum(pendKg,2)+' kg</span></div>'+
       '<button class="da-btn" onclick="showPage(\'orders\')">Otvori</button>'+
     '</div>';
   }
@@ -1568,15 +1592,15 @@ function renderCharts(orders, izdatnice){
   var ctx1el = document.getElementById('ch-status');
   if(ctx1el){
     var ctx1 = ctx1el.getContext('2d');
-    var statusColors = ['#9ca3af','#f59e0b','#22c55e','#f97316','#ef4444'];
+    var statusColors = ['#ff3b30','#ffcc00','#34c759','#ff9500','#9ca3af'];
     var statusGrads = statusColors.map(function(c){
       var g = ctx1.createLinearGradient(0,0,0,ctx1el.height||160);
       g.addColorStop(0, c); g.addColorStop(1, c+'b0');
       return g;
     });
     new Chart(ctx1,{type:'doughnut',data:{
-      labels:['Nacrt','Poslano','Potvrđeno','Djelomično','Otkazano'],
-      datasets:[{data:[statusCount.draft,statusCount.sent,statusCount.confirmed,statusCount.partial,statusCount.cancelled],
+      labels:['Nacrt','Potvrđeno','Poslano','Djelomično','Otkazano'],
+      datasets:[{data:[statusCount.draft,statusCount.confirmed,statusCount.sent,statusCount.partial,statusCount.cancelled],
         backgroundColor:statusGrads,borderWidth:2,borderColor:isDark?'#162843':'#fff',hoverOffset:10,hoverBorderWidth:3}]
     },options:{cutout:'70%',animation:{duration:700,easing:'easeOutQuart'},plugins:{legend:{position:'bottom',labels:{color:textColor,boxWidth:12,font:{size:11},usePointStyle:true,pointStyle:'circle'}},tooltip:chartDefaultTooltip}}});
   }
@@ -1641,8 +1665,8 @@ function renderOrders(){
     '<input id="ord-search" placeholder="Pretraži narudžbe..." oninput="filterOrders()" style="padding-left:36px"></div>'+
     '<select id="ord-status-filter" onchange="filterOrders()">'+
     '<option value="">Svi statusi</option>'+
-    '<option value="draft">Nacrt</option><option value="sent">Poslano</option>'+
-    '<option value="confirmed">Potvrđeno</option><option value="cancelled">Otkazano</option>'+
+    '<option value="draft">Nacrt</option><option value="confirmed">Potvrđeno</option>'+
+    '<option value="sent">Poslano</option><option value="cancelled">Otkazano</option>'+
     '</select>'+
     '<div style="margin-left:auto;display:flex;gap:8px">'+
     '<button class="topbar-btn btn-ghost" onclick="exportOrdersExcel()"><svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/></svg> Excel</button>'+
@@ -2068,14 +2092,14 @@ function openOrderModal(id){
     if(preselStore) initialAddr = preselStore.addr||'';
   }
 
-  var statusMap = {draft:'Nacrt',sent:'Poslano',confirmed:'Potvrđeno',partial:'Djelomično',cancelled:'Otkazano'};
+  var statusMap = {draft:'Nacrt',confirmed:'Potvrđeno',sent:'Poslano',partial:'Djelomično',cancelled:'Otkazano'};
   var statusOpts = Object.keys(statusMap).map(function(s){
     var sel = (o&&o.status===s)||(!o&&s==='draft')?' selected':'';
     return '<option value="'+s+'"'+sel+'>'+statusMap[s]+'</option>';
   }).join('');
 
   var statusVal = o ? (statusMap[o.status]||o.status) : 'Nacrt';
-  var heroClass = (!o||o.status==='draft'||o.status==='sent')?'partial':(o.status==='confirmed')?'done':(o.status==='cancelled')?'fail':'done';
+  var heroClass = orderHeroClass(o ? o.status : 'draft');
   var heroIcon = '<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>';
 
   var html =
@@ -2298,7 +2322,7 @@ function viewOrder(id){
   '</table></div>';
 
   var kg2 = 0; o.items.forEach(function(it){ kg2+=Number(it.qty)||0; });
-  var heroClass2 = o.status==='confirmed'?'done':o.status==='cancelled'?'fail':'partial';
+  var heroClass2 = orderHeroClass(o.status);
   var statusMap2 = {draft:'Nacrt',sent:'Poslano',confirmed:'Potvrđeno',partial:'Djelomično',cancelled:'Otkazano'};
   openModal(
     'PREGLED NARUDŽBE',
@@ -3772,7 +3796,7 @@ function openMoreMenu(){
   setMobActive(document.getElementById('mob-tab-more'));
 }
 function updateMobBadges(){
-  var pendOrders = DB.orders.filter(function(o){return o.status==='draft'||o.status==='sent';}).length;
+  var pendOrders = DB.orders.filter(function(o){return o.status==='draft'||o.status==='confirmed';}).length;
   var pendIzd = DB.izdatnice.filter(function(i){return i.status==='draft'||i.status==='sent';}).length;
   var nb1=document.getElementById('mob-nb-orders');
   var nb2=document.getElementById('mob-nb-izd');
